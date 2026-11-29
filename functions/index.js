@@ -1,9 +1,10 @@
 import { sponsorLink, sponsorOverrides } from '../lib/sponsorship.js';
+import { publicPage } from '../lib/error-page.js';
 import { head } from '../lib/http.js';
 import { registry } from '../lib/registry.js';
 import { recentCard, renderShell, setHtml, setText } from '../lib/registry-pages.js';
 
-export async function onRequestGet(context) {
+export const onRequestGet = publicPage(async context => {
   const sponsorships = sponsorOverrides(context.env.DB);
   let data;
   try {
@@ -33,6 +34,6 @@ export async function onRequestGet(context) {
       } });
   }
   return renderShell(context, transform);
-}
+});
 
 export const onRequestHead = head(onRequestGet);

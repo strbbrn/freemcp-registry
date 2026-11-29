@@ -3,12 +3,14 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import test from 'node:test';
 import Ajv2020 from 'ajv/dist/2020.js';
+import { onRequestGet as missingPage } from '../functions/404.js';
 import { onRequestGet as api } from '../functions/api/servers.js';
 import { onRequestGet as homepage } from '../functions/index.js';
 import { onRequestGet as directory } from '../functions/servers/index.js';
-import { onRequestGet as detail } from '../functions/servers/[id].js';
+import { onRequestGet as detail, onRequestHead as detailHead } from '../functions/servers/[id].js';
 import { onRequestGet as sitemap } from '../functions/sitemap.xml.js';
 import { registryLifecycle, storedRepositoryStatus } from '../lib/lifecycle.js';
+import { errorPage } from '../lib/error-page.js';
 import { discoveryManifest, openApi } from '../lib/discovery.js';
 import { directoryRow } from '../lib/registry-pages.js';
 import { readFilters, registry } from '../lib/registry.js';
@@ -122,6 +124,91 @@ test('real database detail and sitemap agree about public records', async t => {
   assert.equal(unpublished.status, 404);
   const moved = await detail({ env, params: { id: 'sqlite-mcp' }, request: request('/servers/sqlite-mcp/') });
   assert.equal(moved.headers.get('location'), '/servers/sqlite-mcp');
+});
+
+test('public 404s share the built site chrome and never expose missing, draft or malformed IDs', async t => {
+  const DB = fixtureDatabase();
+  t.after(() => DB.close());
+  const ASSETS = {
+    async fetch(url) {
+      assert.equal(url.pathname, '/404.html');
+      return new Response(file('../dist/404.html'), {
+        headers: { 'cache-control': 'public, max-age=900', etag: 'asset-version' },
+      });
+    },
+  };
+  const env = { DB, ASSETS };
+  const paths = ['draft-fixture', 'an-unknown-server', '<svg/onload=alert(123)>', '%E0%A4%A'];
+  const responses = [];
+  for (const id of paths) {
+    const context = { env, params: { id }, request: request('/servers/' + encodeURIComponent(id)) };
+    const response = await detail(context);
+    assert.equal(response.status, 404);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.match(response.headers.get('content-type'), /^text\/html/);
+    assert.equal(response.headers.get('x-robots-tag'), 'noindex, follow');
+    assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
+    assert.equal(response.headers.has('etag'), false);
+    const html = await response.text();
+    assert.match(html, /<title>Server Not Found \| FreeMCP<\/title>/);
+    assert.match(html, /aria-label="Main navigation"/);
+    assert.match(html, /class="site-footer"/);
+    assert.match(html, /href="\/servers\/">Explore MCP servers/);
+    assert.doesNotMatch(html, /SoftwareApplication|application\/ld\+json|rel="canonical"|property="og:|Hidden|alert\(123\)|support-beer/);
+    responses.push(html);
+  }
+  assert.equal(new Set(responses).size, 1);
+  const head = await detailHead({ env, params: { id: paths[0] }, request: request('/servers/' + paths[0]) });
+  assert.equal(head.status, 404);
+  assert.equal(head.body, null);
+  assert.equal(head.headers.get('cache-control'), 'no-store');
+  const general = await missingPage({ env, request: request('/404') });
+  assert.equal(general.status, 404);
+  assert.match(await general.text(), /<title>Page Not Found \| FreeMCP<\/title>/);
+  const forbidden = await errorPage({ env, request: request('/protected') }, 'denied');
+  assert.equal(forbidden.status, 403);
+  assert.match(await forbidden.text(), /<title>Access Denied \| FreeMCP<\/title>/);
+});
+
+test('temporary D1 and unexpected application failures render the correct status without error details', async t => {
+  t.mock.method(console, 'error', () => {});
+  const env = {
+    DB: { prepare() { throw new Error('private database trace'); } },
+    ASSETS: { fetch: async () => new Response(file('../dist/404.html')) },
+  };
+  const context = { env, request: request('/servers/sqlite-mcp'), params: { id: 'sqlite-mcp' } };
+  const unavailable = await detail(context);
+  assert.equal(unavailable.status, 503);
+  assert.equal(unavailable.headers.get('cache-control'), 'no-store');
+  assert.equal(unavailable.headers.get('retry-after'), '60');
+  assert.equal(unavailable.headers.has('x-robots-tag'), false);
+  const outage = await unavailable.text();
+  assert.match(outage, /<title>Registry Temporarily Unavailable \| FreeMCP<\/title>/);
+  assert.match(outage, /href="">Try again/);
+  assert.doesNotMatch(outage, /noindex|private database trace|rel="canonical"|SoftwareApplication/);
+
+  const internal = await homepage({
+    env: { ASSETS: env.ASSETS }, request: request('/'),
+    next: async () => { throw new Error('private application trace'); },
+  });
+  assert.equal(internal.status, 500);
+  assert.equal(internal.headers.get('cache-control'), 'no-store');
+  assert.equal(internal.headers.has('retry-after'), false);
+  const errorHtml = await internal.text();
+  assert.match(errorHtml, /<title>Something Went Wrong \| FreeMCP<\/title>/);
+  assert.doesNotMatch(errorHtml, /private application trace|noindex|rel="canonical"/);
+
+  const json = await api({ env, request: request('/api/servers') });
+  assert.equal(json.status, 500);
+  assert.match(json.headers.get('content-type'), /^application\/json/);
+  assert.deepEqual(await json.json(), { error: 'Registry query failed' });
+
+  const DB = fixtureDatabase();
+  t.after(() => DB.close());
+  const recovered = await detail({ ...context, env: { ...env, DB } });
+  assert.equal(recovered.status, 200);
+  assert.equal(recovered.headers.get('cache-control'), 'no-cache, must-revalidate');
+  assert.match(await recovered.text(), /SoftwareApplication/);
 });
 
 test('sitemap index and partitions handle bounded discovery', () => {

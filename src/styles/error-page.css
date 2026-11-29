@@ -1,0 +1,50 @@
+.public-error {
+  padding-block: clamp(48px, 8vw, 104px) clamp(16px, 3vw, 40px);
+}
+
+.public-error .error-code {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 11px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--accent);
+  font: 500 14px 'Geist Mono', monospace;
+}
+
+.public-error .intro {
+  max-width: 52ch;
+}
+
+.error-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 26px;
+}
+
+.error-actions a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 10px 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.error-actions .primary {
+  border-color: var(--text);
+  background: var(--text);
+  color: var(--bg);
+}
+
+.error-actions a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
