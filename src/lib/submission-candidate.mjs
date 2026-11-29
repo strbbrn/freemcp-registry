@@ -46,8 +46,8 @@ const endpoint = value => {
   if (transport==='stdio') fail('HTTPS endpoints require HTTP or SSE.');
   return {transport,url:submissionUrl(value.url,'MCP endpoint')};
 };
-function configuration(value) {
-  const config=structuredConfig(value);
+function configuration(value, transport) {
+  const config=structuredConfig(value,transport);
   const visit=(node,depth=0)=>{
     if (depth>16) fail('Installation configuration is nested too deeply.');
     if (Array.isArray(node)) { for (const child of node) visit(child,depth+1); return; }
@@ -76,11 +76,12 @@ function configuration(value) {
 }
 function install(value) {
   shape(value,['title','client','os','notes','transport','config','environment']);
-  const result={title:fieldText(value.title,'installation title',200),config:configuration(value.config)};
+  const transport=Object.hasOwn(value,'transport')?mode(value.transport):undefined;
+  const result={title:fieldText(value.title,'installation title',200),config:configuration(value.config,transport)};
   for (const [key,length] of Object.entries({client:160,os:100,notes:3000})) {
     result[key]=fieldText(value[key],key,length,false);
   }
-  if (Object.hasOwn(value,'transport')) result.transport=mode(value.transport);
+  if (transport) result.transport=transport;
   if (Object.hasOwn(value,'environment')) {
     if (!object(value.environment)||Object.keys(value.environment).length>30) fail('Invalid v1 environment declarations.');
     result.environment=Object.fromEntries(Object.entries(value.environment).map(([key,entry])=>{

@@ -1,4 +1,5 @@
 import { mkdir } from 'node:fs/promises';
+import { candidateForm, largeCandidate, number as largeIssue } from '../fixtures/large-candidate.js';
 import { test, expect } from '@playwright/test';
 
 const local = !process.env.FREEMCP_TEST_URL;
@@ -48,6 +49,49 @@ test('real D1 rolls back changes when the audit insert fails', async ({request})
   expect(noCsrf.status()).toBe(403);
   const badOrigin=await request.post('/api/admin/servers/',{headers:{...headers,Origin:'https://example.com'},data:draft});
   expect(badOrigin.status()).toBe(403);
+});
+
+test('real Pages and local D1 save and update a Waymark-sized form', async ({request})=>{
+  test.skip(!local,'Requires isolated test D1 and fixture evidence');
+  const headers={Cookie:session,Origin:origin,Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'};
+  const identity=await request.get('/api/admin/session/',{headers});
+  expect(identity.status()).toBe(200);
+  const {csrf}=await identity.json();
+  const path='/api/admin/submissions/'+largeIssue+'/';
+  const review=async()=>{
+    const response=await request.get(path,{headers});
+    expect(response.status(),await response.text()).toBe(200);
+    return response.json();
+  };
+  const initial=await review();
+  expect(initial.review).toBeNull();
+  const draft=largeCandidate();
+  const send=(action,data,version,reason='Large preview fixture')=>{
+    const form=candidateForm(data,{action,csrf,version,reason,fingerprint:initial.evidence.fingerprint});
+    expect(Buffer.byteLength(form)).toBe(57504);
+    return request.post(path,{headers,data:form});
+  };
+  const validated=await send('validate-candidate',draft,initial.version);
+  expect(validated.status(),await validated.text()).toBe(200);
+  const rolledBack=await send('save-candidate',draft,initial.version,'Fixture audit rejected');
+  expect(rolledBack.status()).toBe(503);
+  expect(rolledBack.headers()['x-freemcp-error-reference']).toMatch(/^[0-9a-f-]{36}$/);
+  expect((await review()).review).toBeNull();
+  const saved=await send('save-candidate',draft,initial.version);
+  expect(saved.status(),await saved.text()).toBe(200);
+  const first=await review();
+  const revised={...draft,description:'Updated synthetic browser candidate'};
+  const savedAgain=await send('save-candidate',revised,first.version);
+  expect(savedAgain.status(),await savedAgain.text()).toBe(200);
+  const latest=await review();
+  expect(latest.review.revision).not.toBe(first.review.revision);
+  const preview=await request.get('/admin/submissions/'+largeIssue+'/?preview='+latest.review.revision,{headers});
+  expect(preview.status()).toBe(200);
+  const html=await preview.text();
+  expect(html).toContain('Updated synthetic browser candidate');
+  expect(html).toContain('synthetic_tool_33');
+  expect(html).toContain('127.0.0.1:3910/mcp');
+  expect((await request.get('/servers/'+draft.id)).status()).toBe(404);
 });
 
 for (const [device,width,height] of [['mobile',390,844],['desktop',1440,900]]) {

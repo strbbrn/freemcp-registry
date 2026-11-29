@@ -15,3 +15,31 @@ INSERT INTO submission_reviews(number,status,issue_hash,source_commit,candidate_
   (901,'clarification','offline-browser-fixture','aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
    '{"candidate":{"id":"offline-browser-candidate","name":"Offline browser fixture","description":"An incomplete private fixture","category":"Other","author":"Fixture","github_url":"https://github.com/example/offline-browser-candidate","stars":0,"updated_at":"2026-11-27","tags_json":"[]","details_json":"{\"review\":{\"status\":\"pending-publication\",\"issue\":901,\"source\":\"approved-submission\"}}"},"exceptions":{},"serverVersion":null}',
    '12345','2026-11-27',NULL);
+
+-- Public-source evidence for the synthetic large candidate, served offline.
+INSERT INTO admin_github_cache(scope,path,payload,checked_at) VALUES
+  ('local','mutable:/repos/strbbrn/freemcp-registry/issues/902',
+    json_object('data',json_object(
+      'number',902,'title','[MCP Submission] Large synthetic candidate','state','open','locked',json('false'),
+      'body','## MCP server submission
+### Repository
+https://github.com/example/large-synthetic-candidate
+### Name
+Large synthetic candidate
+### Category
+Other
+### Description
+Tests a large candidate without contacting GitHub.
+### Transport
+stdio
+### Documentation
+https://github.com/example/large-synthetic-candidate#readme
+### Installation evidence / instructions
+fixture
+### Permissions / security considerations
+Use local test files.
+')), unixepoch()),
+  ('local','mutable:/repos/example/large-synthetic-candidate',
+    '{"data":{"id":101,"full_name":"example/large-synthetic-candidate","default_branch":"main"}}',unixepoch()),
+  ('local','mutable:/repos/example/large-synthetic-candidate/commits/main',
+    '{"data":{"sha":"dddddddddddddddddddddddddddddddddddddddd"}}',unixepoch());

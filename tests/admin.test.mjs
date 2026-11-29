@@ -9,6 +9,10 @@ import { digest, token } from '../lib/admin/crypto.js';
 import { editServer, prepareImport, serverRow } from '../lib/admin/servers.js';
 import { editPromotion, promotionCandidate, placements } from '../lib/admin/promotions.js';
 import { reviewAction, reviewRow, retryIssue, submission } from '../lib/admin/submissions.js';
+import { candidateForm, largeCandidate, number as largeIssue, repository as largeRepository } from './fixtures/large-candidate.js';
+import { issueContent } from '../src/lib/submission.mjs';
+import { assertPublicationReady } from '../lib/admin/publication.js';
+import { structuredConfig, validExecutable } from '../lib/mcp-config.js';
 import { registry } from '../lib/registry.js';
 
 const preview='https://feature-admin-dashboard.freemcp.pages.dev';
@@ -82,6 +86,11 @@ test('every admin page and API and alternate hostname is protected', async t=>{
   const fixOrigin='https://fix-admin-candidate-validati.freemcp.pages.dev';
   assert.equal((await run(fixEnv,'/admin/login/',{},fixOrigin)).status,200);
   assert.equal((await run(fixEnv,'/admin/login/',{},featureOrigin)).status,404);
+  const candidateEnv={...env,CF_PAGES_BRANCH:'fix/admin-candidate-persistence'};
+  const candidateOrigin='https://fix-admin-candidate-persiste.freemcp.pages.dev';
+  assert.equal((await run(candidateEnv,'/admin/login/',{},candidateOrigin)).status,200);
+  assert.equal((await run(candidateEnv,'/admin/login/',{},preview)).status,404);
+  assert.equal((await run({...candidateEnv,ADMIN_ENV:'production'},'/admin/login/',{},candidateOrigin)).status,404);
   assert.equal((await run({...env,ADMIN_ENV:'production',CF_PAGES_BRANCH:'main'},'/admin/login/',{},prod)).status,200);
   assert.equal((await run(env,'/admin/oauth/start/',{method:'GET'})).status,405);
 });
@@ -1238,4 +1247,117 @@ test('duplicate checks bound bodies and endpoint count before querying and redac
   assert.equal(unavailable.status,503);
   assert.deepEqual(await unavailable.json(),{error:'Duplicate check unavailable.'});
   assert.equal(queries,1);
+});
+
+test('installation commands and endpoint-only loopback are validated consistently', async () => {
+  const {serverCandidate}=await import('../lib/admin/servers.js');
+  const valid=largeCandidate();
+  for (const {config,transport} of valid.details.installations) {
+    assert.equal(structuredConfig(config,transport),config);
+  }
+  assert.doesNotThrow(()=>assertPublicationReady(serverCandidate(valid)));
+  const endpointOnly=structuredClone(valid);
+  endpointOnly.details.transport='http';
+  endpointOnly.details.transports=['http'];
+  endpointOnly.details.installations=endpointOnly.details.installations.slice(-1);
+  assert.doesNotThrow(()=>assertPublicationReady(serverCandidate(endpointOnly)));
+  const unsupported=structuredClone(endpointOnly);
+  unsupported.details.transports.push('stdio');
+  assert.throws(()=>assertPublicationReady(serverCandidate(unsupported)),/every selected transport/);
+  for (const localEndpoint of ['http://localhost/mcp','http://0.0.0.0:3910/mcp',
+    'http://localhost:65536/mcp','http://127.0.0.1:0/mcp','https://127.0.0.1:3910/mcp',
+    'http://localhost:3910/mcp?x=1','http://127.0.0.1:3910@remote.example/mcp']) {
+    assert.throws(()=>structuredConfig({localEndpoint,type:'http'}),/explicit port/,localEndpoint);
+  }
+  assert.doesNotThrow(()=>structuredConfig({localEndpoint:'http://[::1]:65535/mcp',type:'http'}));
+  assert.throws(()=>structuredConfig({localEndpoint:'http://localhost:3910/mcp',type:'stdio'}),/explicit port/);
+  assert.throws(()=>structuredConfig({localEndpoint:'http://localhost:3910/mcp',type:'http',args:['--ignored']}),/launch executable/);
+  assert.throws(()=>structuredConfig({localEndpoint:'http://localhost:3910/mcp',type:'http',url:'https://example.com/mcp'}),/local or a public/);
+  const shared=structuredClone(endpointOnly);
+  shared.details.endpoints=[{url:'https://example.com/mcp',transport:'http'}];
+  assert.throws(()=>assertPublicationReady(serverCandidate(shared)),/match each listed MCP endpoint/);
+  for (const executable of ['fixture','./bin/fixture','/usr/local/bin/fixture','C:/Program Files/Fixture/tool.exe']) {
+    assert.equal(validExecutable(executable),true,executable);
+  }
+  for (const command of ['npx -y fixture','tool && another','tool | another','/bin/tool; another',
+    '/bin/tool --flag','/bin/tool\nother','C:tool.exe','C:\\Fixture\\','/bin/../','/path/$(other)']) {
+    assert.equal(validExecutable(command),false,command);
+    assert.throws(()=>structuredConfig({command}),/Enter arguments separately/);
+  }
+});
+
+test('a Waymark-sized submission saves, revises and publishes the exact validated candidate', async t => {
+  const {config,env,sqlite}=fixture(t);
+  const {savedCandidateRevision}=await import('../lib/admin/submissions.js');
+  const issueBody=issueContent({repository:largeRepository,name:'Large synthetic candidate',
+    category:'Other',description:'A controlled submission fixture',transport:'stdio',
+    docs:largeRepository+'#readme',installation:'fixture',permissions:'Use local test files'},[]);
+  const requests=t.mock.method(globalThis,'fetch',async (path,init)=>{
+    const url=new URL(path);
+    assert.ok(init?.method===undefined||init.method==='GET');
+    if (url.pathname.endsWith('/issues/'+largeIssue)) return Response.json({
+      number:largeIssue,title:'[MCP Submission] Large synthetic candidate',body:issueBody,state:'open',locked:false,
+    });
+    if (url.pathname.endsWith('/commits/main')) return Response.json({sha:'d'.repeat(40)});
+    if (url.pathname.endsWith('/large-synthetic-candidate')) return Response.json({id:101,full_name:'example/large-synthetic-candidate',default_branch:'main'});
+    throw Error('Unexpected fixture request');
+  });
+  const evidence=await submission(largeIssue,{config});
+  const cookie=sessionCookie(await seedSession(sqlite,config));
+  const {csrf}=await (await run(env,'/api/admin/session/',{headers:{Cookie:cookie}})).json();
+  const headers={Cookie:cookie,Origin:preview,Accept:'application/json','Content-Type':'application/x-www-form-urlencoded'};
+  const path='/api/admin/submissions/'+largeIssue+'/';
+  const post=(body)=>run(env,path,{method:'POST',headers,body});
+  const draft=largeCandidate();
+  const fields={csrf,fingerprint:evidence.fingerprint,version:await version(null),reason};
+  const afterEvidence=requests.mock.callCount();
+  for (const action of ['validate-candidate','preview-candidate']) {
+    const response=await post(candidateForm(draft,{...fields,action}));
+    assert.equal(response.status,200,action);
+  }
+  assert.equal(await reviewRow(config.db,largeIssue),null);
+
+  sqlite.exec(`CREATE TRIGGER large_candidate_audit_failure BEFORE INSERT ON admin_audit_log WHEN NEW.reason='Synthetic rollback'
+    BEGIN SELECT RAISE(ABORT,'D1_ERROR Expression tree is too large, fixture private marker'); END`);
+  const log=t.mock.method(console,'error',()=>{});
+  const failed=await post(candidateForm(draft,{...fields,action:'save-candidate',reason:'Synthetic rollback'}));
+  assert.equal(failed.status,503);
+  assert.deepEqual(await failed.json(),{error:'Administration is temporarily unavailable.'});
+  assert.equal(await reviewRow(config.db,largeIssue),null);
+  const countAudits=()=>sqlite.prepare("SELECT count(*) n FROM admin_audit_log WHERE action='save-candidate' AND entity_id=?").get(String(largeIssue)).n;
+  assert.equal(countAudits(),0);
+  assert.equal(log.mock.callCount(),1);
+  const reference=failed.headers.get('X-FreeMCP-Error-Reference');
+  assert.match(reference,/^[a-f0-9-]{36}$/);
+  assert.deepEqual(log.mock.calls[0].arguments,[JSON.stringify({event:'admin.unexpected_error',reference,
+    operation:'submission.save-candidate',stage:'mutation-batch',classification:'d1-expression-depth'})]);
+
+  const save=async (data,version)=>(await post(candidateForm(data,{...fields,action:'save-candidate',version})));
+  assert.equal((await save(draft,fields.version)).status,200);
+  const first=await reviewRow(config.db,largeIssue);
+  const firstRevision=await savedCandidateRevision(first);
+  const updated={...draft,description:'Exactly this updated description must be published.'};
+  const update=await save(updated,await version(first));
+  assert.equal(update.status,200,await update.text());
+  const saved=await reviewRow(config.db,largeIssue);
+  const revision=await savedCandidateRevision(saved);
+  assert.notEqual(revision,firstRevision);
+  assert.equal(countAudits(),2);
+  assert.equal(requests.mock.callCount(),afterEvidence);
+  assert.equal((await save(draft,await version(first))).status,409);
+  const savedPreview=await run(env,'/admin/submissions/'+largeIssue+'/?preview='+revision,{headers:{Cookie:cookie}});
+  assert.equal(savedPreview.status,200);
+  assert.match(await savedPreview.text(),/Exactly this updated description/);
+
+  const decision=async (action,prior)=>post(new URLSearchParams({...fields,action,confirm:'yes',revision,version:await version(prior)}));
+  assert.equal((await decision('approved',saved)).status,200);
+  const approved=await reviewRow(config.db,largeIssue);
+  assert.equal((await decision('publish',approved)).status,200);
+  const published=await registry(config.db).detail(draft.id);
+  assert.equal(published.description,updated.description);
+  assert.deepEqual(published.details.transports,['stdio','http']);
+  for (const [name,length] of [['tools',34],['security',29],['prerequisites',12],['installations',3]]) {
+    assert.equal(published.details[name].length,length);
+  }
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM admin_audit_log WHERE action='publish-submission'").get().n,1);
 });
