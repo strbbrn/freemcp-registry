@@ -3,6 +3,7 @@ import { implementationRepository } from '../lib/submission.mjs';
 import { composeSubmission, issueCreationUrl } from '../lib/structured-submission.mjs';
 import { analyzeRepository } from '../lib/repository-analysis.mjs';
 import { renderListing } from '../../lib/listing-renderer.js';
+import { classifyEndpoint } from '../../lib/mcp-endpoints.js';
 import { installationSpecs, transportLabels } from '../../lib/admin/transport.js';
 
 const identity=[
@@ -481,7 +482,7 @@ export function initSubmissionWizard(form) {
       try {previewIssue=prepareIssue(result.candidate);}
       catch(error) {findIssues([{field:'json',message:error.message}],result.warnings);return;}
       showPreview(result.candidate);
-      $('#duplicate-status').textContent='Optional check sends the repository, implementation key and endpoint URLs to FreeMCP.';
+      $('#duplicate-status').textContent='Optional check sends the repository, implementation key and public endpoint URLs to FreeMCP.';
       showStep(2);
       sizePreview();
     } else {
@@ -508,7 +509,8 @@ export function initSubmissionWizard(form) {
     const {github_url,details:d}=result.candidate;
     const urls=new Set((d.endpoints??[]).map(item=>item.url));
     for(const item of d.installations??[]) for(const spec of installationSpecs(item.config)) {
-      if(spec.url||spec.endpoint) urls.add(spec.url??spec.endpoint);
+      const endpoint=spec.url??spec.endpoint;
+      if(classifyEndpoint(endpoint)==='public') urls.add(endpoint);
     }
     const request=++duplicateRequest, status=$('#duplicate-status');
     status.textContent='Checking published listings…';

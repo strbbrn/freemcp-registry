@@ -1272,7 +1272,7 @@ test('installation commands and endpoint-only loopback are validated consistentl
   assert.doesNotThrow(()=>structuredConfig({localEndpoint:'http://[::1]:65535/mcp',type:'http'}));
   assert.throws(()=>structuredConfig({localEndpoint:'http://localhost:3910/mcp',type:'stdio'}),/explicit port/);
   assert.throws(()=>structuredConfig({localEndpoint:'http://localhost:3910/mcp',type:'http',args:['--ignored']}),/launch executable/);
-  assert.throws(()=>structuredConfig({localEndpoint:'http://localhost:3910/mcp',type:'http',url:'https://example.com/mcp'}),/local or a public/);
+  assert.throws(()=>structuredConfig({localEndpoint:'http://localhost:3910/mcp',type:'http',url:'https://example.com/mcp'}),/legacy local endpoint or a native/);
   const shared=structuredClone(endpointOnly);
   shared.details.endpoints=[{url:'https://example.com/mcp',transport:'http'}];
   assert.throws(()=>assertPublicationReady(serverCandidate(shared)),/match each listed MCP endpoint/);
@@ -1294,6 +1294,7 @@ test('a Waymark-sized submission saves, revises and publishes the exact validate
     docs:largeRepository+'#readme',installation:'fixture',permissions:'Use local test files'},[]);
   const requests=t.mock.method(globalThis,'fetch',async (path,init)=>{
     const url=new URL(path);
+    assert.equal(url.origin,'https://api.github.com');
     assert.ok(init?.method===undefined||init.method==='GET');
     if (url.pathname.endsWith('/issues/'+largeIssue)) return Response.json({
       number:largeIssue,title:'[MCP Submission] Large synthetic candidate',body:issueBody,state:'open',locked:false,
@@ -1337,6 +1338,10 @@ test('a Waymark-sized submission saves, revises and publishes the exact validate
   const first=await reviewRow(config.db,largeIssue);
   const firstRevision=await savedCandidateRevision(first);
   const updated={...draft,description:'Exactly this updated description must be published.'};
+  const native={mcpServers:{waymark:{type:'http',url:'http://localhost:47101/mcp'}}};
+  updated.details={...draft.details,installations:[
+    ...draft.details.installations.slice(0,2),{title:'Native loopback',client:'Claude Code',config:native},
+  ]};
   const update=await save(updated,await version(first));
   assert.equal(update.status,200,await update.text());
   const saved=await reviewRow(config.db,largeIssue);
@@ -1355,9 +1360,64 @@ test('a Waymark-sized submission saves, revises and publishes the exact validate
   assert.equal((await decision('publish',approved)).status,200);
   const published=await registry(config.db).detail(draft.id);
   assert.equal(published.description,updated.description);
+  assert.deepEqual(published.details.installations[2].config,native);
+  const beforeEdit=await serverRow(config.db,draft.id);
+  const edited=await editServer(config,'12345',draft.id,{action:'save',reason,confirm:'yes',version:await version(beforeEdit),
+    installations:draft.details.installations});
+  const event=sqlite.prepare("SELECT id FROM admin_audit_log WHERE entity_id=? AND action='save'").get(draft.id);
+  const restored=await editServer(config,'12345',draft.id,{action:'restore',reason,confirm:'yes',revision:event.id,version:await version(edited)});
+  assert.deepEqual(JSON.parse(restored.details_json).installations[2].config,native);
+  assert.equal(JSON.parse(restored.details_json).review.issue,largeIssue);
   assert.deepEqual(published.details.transports,['stdio','http']);
   for (const [name,length] of [['tools',34],['security',29],['prerequisites',12],['installations',3]]) {
     assert.equal(published.details[name].length,length);
   }
   assert.equal(sqlite.prepare("SELECT count(*) n FROM admin_audit_log WHERE action='publish-submission'").get().n,1);
+});
+
+test('loopback is ignored by import, public lookup and atomic duplicate writes without masking public collisions', async t=>{
+  const {config,sqlite}=fixture(t);
+  const {commitMutation}=await import('../lib/admin/audit.js');
+  const {insertServer,serverAudit,serverCandidate}=await import('../lib/admin/servers.js');
+  const {onRequest}=await import('../functions/api/submission-duplicates.js');
+  const loopback='http://localhost:47101/mcp';
+  const make=(id, hosted)=>{
+    const input=candidate(id,'https://github.com/example/'+id);
+    Object.assign(input.details,{transport:'http',transports:['http'],installations:[
+      {title:'Local',config:{mcpServers:{fixture:{type:'http',url:loopback}}}},
+      ...(hosted?[{title:'Hosted',config:{type:'http',url:hosted}}]:[]),
+    ]});
+    return input;
+  };
+  const first=make('native-local-a'), second=make('native-local-b');
+  assert.ok((await prepareImport(config.db,[first,second])).every(entry=>entry.row));
+  const original=await editServer(config,'12345',null,{...first,action:'create',reason});
+  await editServer(config,'12345',original.id,{action:'publish',version:await version(original),confirm:'yes',reason});
+  await editServer(config,'12345',null,{...second,action:'create',reason});
+  await assert.rejects(()=>editServer(config,'12345',null,{...second,id:'native-repeated',github_url:first.github_url,action:'create',reason}),/already listed/);
+  await assert.rejects(()=>editServer(config,'12345',null,{...second,id:first.id,action:'create',reason}),/already listed/);
+  const check=(repository,endpoints)=>onRequest({env:{DB:config.db},request:new Request('https://freemcp.in/api/submission-duplicates',{
+    method:'POST',headers:{Origin:'https://freemcp.in','Content-Type':'application/json','CF-Connecting-IP':'192.0.2.180'},
+    body:JSON.stringify({repository,implementationKey:'',endpoints}),
+  })});
+  assert.deepEqual(await (await check(second.github_url,[loopback])).json(),{match:false});
+  assert.deepEqual(await (await check(first.github_url,[loopback])).json(),{match:true});
+  assert.equal((await check(second.github_url,['http://localhost/mcp'])).status,400);
+
+  const shared='https://hosted.example.com/MCP?version=1';
+  const mixed=[make('mixed-a',shared),make('mixed-b','https://HOSTED.example.com:443/MCP/?version=1#section')];
+  const validated=await prepareImport(config.db,mixed);
+  assert.ok(validated[0].row);
+  assert.match(validated[1].error,/already exists/);
+  const results=await Promise.allSettled(mixed.map(item=>{
+    const row=serverCandidate(item);
+    return commitMutation(config,'12345',insertServer(config.db,row),serverAudit('create',reason,null,row));
+  }));
+  assert.equal(results.filter(result=>result.status==='fulfilled').length,1);
+  assert.equal(results.find(result=>result.status==='rejected').reason.status,409);
+  const winner=sqlite.prepare("SELECT * FROM servers WHERE id IN ('mixed-a','mixed-b')").all();
+  assert.equal(winner.length,1);
+  assert.equal(sqlite.prepare("SELECT count(*) n FROM admin_audit_log WHERE entity_id IN ('mixed-a','mixed-b')").get().n,1);
+  await editServer(config,'12345',winner[0].id,{action:'publish',version:await version(winner[0]),confirm:'yes',reason});
+  assert.deepEqual(await (await check(second.github_url,[loopback,shared])).json(),{match:true});
 });

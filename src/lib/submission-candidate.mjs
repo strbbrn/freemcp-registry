@@ -1,3 +1,4 @@
+import { publicEndpoint } from '../../lib/mcp-endpoints.js';
 import { checkSecrets, object, text, url } from '../../lib/admin/validation.js';
 import { structuredConfig } from '../../lib/mcp-config.js';
 import { transports, transportAlias, installationSpecs, resolveTransport } from '../../lib/admin/transport.js';
@@ -44,10 +45,11 @@ const endpoint = value => {
   shape(value,['transport','url']);
   const transport=mode(value.transport);
   if (transport==='stdio') fail('HTTPS endpoints require HTTP or SSE.');
-  return {transport,url:submissionUrl(value.url,'MCP endpoint')};
+  return {transport,url:publicEndpoint(value.url)};
 };
 function configuration(value, transport) {
   const config=structuredConfig(value,transport);
+  const specs=new Set(installationSpecs(config));
   const visit=(node,depth=0)=>{
     if (depth>16) fail('Installation configuration is nested too deeply.');
     if (Array.isArray(node)) { for (const child of node) visit(child,depth+1); return; }
@@ -59,19 +61,13 @@ function configuration(value, transport) {
       if (/^(env|environment|headers)$/i.test(key)) {
         if (!object(child)||Object.values(child).some(v=>typeof v!=='string'||!placeholders.test(v))) fail('Use placeholders such as ${VARIABLE} for environment variables and headers.');
       }
-      if (/^(url|endpoint|baseUrl)$/i.test(key)) submissionUrl(child,'installation URL');
+      if (/^(url|endpoint|baseUrl)$/i.test(key) && !(specs.has(node)&&['url','endpoint'].includes(key))) {
+        submissionUrl(child,'installation URL');
+      }
       visit(child,depth+1);
     }
   };
   visit(config);
-  for (const spec of installationSpecs(config)) {
-    const command=Boolean(spec.command), remote=Boolean(spec.url||spec.endpoint);
-    if (command&&remote) fail('Each client entry must use a command or an endpoint, not both.');
-    if (spec.type!==undefined||spec.transport!==undefined) {
-      const label=mode(spec.transport??spec.type);
-      if ((remote&&label==='stdio') || (command&&label!=='stdio'&&!spec.localEndpoint)) fail('Client configuration does not match its transport.');
-    }
-  }
   return config;
 }
 function install(value) {

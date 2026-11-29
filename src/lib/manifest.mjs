@@ -1,3 +1,4 @@
+import { classifyEndpoint } from '../../lib/mcp-endpoints.js';
 import { parseRepository, secretPattern } from './submission.mjs';
 
 const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -47,7 +48,7 @@ export function validateManifest(value, expectedRepository) {
     if(value.transport==='http'||value.transport==='sse')fail('Remote transport requires endpoint installation');
    }
    if(hasEndpoint){
-    try{const u=new URL(x.endpoint);if(u.protocol!=='https:'||u.username||u.password||x.endpoint.length>2048||/\s/.test(x.endpoint))throw Error();}catch{fail('Invalid HTTPS endpoint');}
+    if(classifyEndpoint(x.endpoint)!=='public')fail('Invalid HTTPS endpoint');
     if(value.transport==='stdio')fail('stdio transport requires command installation');
    }
    if(x.env!==undefined){

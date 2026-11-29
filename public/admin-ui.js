@@ -95,7 +95,7 @@ for (const input of root.querySelectorAll('textarea[data-structured]')) {
           try { entry.config=JSON.parse(value); textarea.setCustomValidity(''); sync(); }
           catch { textarea.setCustomValidity('Enter valid client configuration JSON.'); }
         },{multi:true});
-        for (const [name,spec] of specs.filter(([,spec])=>spec&&typeof spec==='object'&&(!spec.url||spec.command))) {
+        for (const [name,spec] of specs.filter(([,spec])=>spec&&typeof spec==='object'&&(spec.command||(!spec.url&&!spec.endpoint&&!spec.localEndpoint)))) {
           const fieldset=document.createElement('fieldset');
           fieldset.setAttribute('aria-label','Command for '+name);
           const update=()=>{

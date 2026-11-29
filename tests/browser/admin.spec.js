@@ -81,6 +81,9 @@ test('real Pages and local D1 save and update a Waymark-sized form', async ({req
   expect(saved.status(),await saved.text()).toBe(200);
   const first=await review();
   const revised={...draft,description:'Updated synthetic browser candidate'};
+  revised.details={...draft.details,installations:[
+    ...draft.details.installations.slice(0,2),{title:'Native loopback',config:{mcpServers:{waymark:{type:'http',url:'http://localhost:47101/mcp'}}}},
+  ]};
   const savedAgain=await send('save-candidate',revised,first.version);
   expect(savedAgain.status(),await savedAgain.text()).toBe(200);
   const latest=await review();
@@ -90,7 +93,7 @@ test('real Pages and local D1 save and update a Waymark-sized form', async ({req
   const html=await preview.text();
   expect(html).toContain('Updated synthetic browser candidate');
   expect(html).toContain('synthetic_tool_33');
-  expect(html).toContain('127.0.0.1:3910/mcp');
+  expect(html).toContain('http://localhost:47101/mcp');
   expect((await request.get('/servers/'+draft.id)).status()).toBe(404);
 });
 
