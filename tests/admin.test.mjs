@@ -15,43 +15,13 @@ import { assertPublicationReady } from '../lib/admin/publication.js';
 import { structuredConfig, validExecutable } from '../lib/mcp-config.js';
 import { registry } from '../lib/registry.js';
 
-const preview='https://feature-admin-dashboard.freemcp.pages.dev';
+import { adminFixture, preview } from './fixtures/admin-db.js';
 const prod='https://freemcp.in';
 const now=()=>Math.floor(Date.now()/1000);
 function fixture(t) {
-  const sqlite=new DatabaseSync(':memory:');
-  t.after(()=>sqlite.close());
-  for (const name of ['0001_servers','0002_server_details','0007_promotions','0008_promotion_slots','0010_admin','0011_admin_outbox_decisions','0012_admin_github_evidence','0013_promotion_campaigns']) {
-    sqlite.exec(readFileSync(new URL('../migrations/'+name+'.sql',import.meta.url),'utf8'));
-  }
-  const statement=(sql,args=[])=>({
-    bind(...values){return statement(sql,values);},
-    async all(){
-      return execute(sql,args);
-    },
-    async first(){
-      return sqlite.prepare(sql).get(...args)??null;
-    },
-    async run(){return execute(sql,args);},
-    execute:()=>execute(sql,args),
-  });
-  function execute(sql,args) {
-    const results=sqlite.prepare(sql).all(...args);
-    const changes=sqlite.prepare('SELECT changes() AS n').get().n;
-    return {results,meta:{changes}};
-  }
-  const DB={prepare:statement,async batch(items){
-    sqlite.exec('BEGIN');
-    try {
-      const results=items.map(item=>item.execute());
-      sqlite.exec('COMMIT');
-      return results;
-    } catch (error) { sqlite.exec('ROLLBACK'); throw error; }
-  }};
-  const env={DB,ADMIN_ENV:'preview',CF_PAGES_BRANCH:'feature/admin-dashboard',ADMIN_GITHUB_IDS:'12345',
-    ADMIN_GITHUB_CLIENT_ID:'FixtureClient123',ADMIN_GITHUB_CLIENT_SECRET:'fixture-only-oauth',
-    ADMIN_SESSION_SECRET:token(),ADMIN_HISTORY_KEY:token()};
-  return {sqlite,env,config:configuration(env,new Request(preview+'/admin/'))};
+  const value=adminFixture();
+  t.after(()=>value.sqlite.close());
+  return value;
 }
 const request=(path,opts={},origin=preview)=>new Request(origin+path,opts);
 const run=(env,path,opts,origin)=>admin({env,request:request(path,opts,origin)});
