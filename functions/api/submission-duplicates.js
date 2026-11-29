@@ -2,7 +2,8 @@ import { AdminError, body } from '../../lib/admin/http.js';
 import { publishedCollision } from '../../lib/admin/duplicates.js';
 import { isSlug } from '../../lib/registry.js';
 import { object } from '../../lib/admin/validation.js';
-import { canonicalRepository, submissionUrl } from '../../src/lib/submission-candidate.mjs';
+import { classifyEndpoint, publicEndpoint } from '../../lib/mcp-endpoints.js';
+import { canonicalRepository } from '../../src/lib/submission-candidate.mjs';
 
 // Best-effort per-isolate guard. It stores only a bounded table of short-lived
 // request counters and never persists a draft, endpoint or repository.
@@ -35,7 +36,7 @@ export async function onRequest({request,env}) {
     if (!object(input)||Object.keys(input).some(key=>!['repository','implementationKey','endpoints'].includes(key))||
         typeof input.implementationKey!=='string'||input.implementationKey.length>100||
         (input.implementationKey&&!isSlug(input.implementationKey))||!Array.isArray(input.endpoints)||input.endpoints.length>endpointLimit) throw Error();
-    const endpoints=[...new Set(input.endpoints.map(value=>submissionUrl(value,'endpoint')))].map(url=>({url}));
+    const endpoints=[...new Set(input.endpoints.filter(value=>classifyEndpoint(value)!=='local').map(publicEndpoint))].map(url=>({url}));
     row={id:'',github_url:canonicalRepository(input.repository),
       details_json:JSON.stringify({implementationKey:input.implementationKey,endpoints})};
   } catch(error) {

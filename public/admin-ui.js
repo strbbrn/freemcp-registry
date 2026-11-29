@@ -95,7 +95,7 @@ for (const input of root.querySelectorAll('textarea[data-structured]')) {
           try { entry.config=JSON.parse(value); textarea.setCustomValidity(''); sync(); }
           catch { textarea.setCustomValidity('Enter valid client configuration JSON.'); }
         },{multi:true});
-        for (const [name,spec] of specs.filter(([,spec])=>spec&&typeof spec==='object'&&(!spec.url||spec.command))) {
+        for (const [name,spec] of specs.filter(([,spec])=>spec&&typeof spec==='object'&&(spec.command||(!spec.url&&!spec.endpoint&&!spec.localEndpoint)))) {
           const fieldset=document.createElement('fieldset');
           fieldset.setAttribute('aria-label','Command for '+name);
           const update=()=>{
@@ -103,9 +103,15 @@ for (const input of root.querySelectorAll('textarea[data-structured]')) {
             textarea.value=JSON.stringify(config,null,2);
             sync();
           };
-          controlFor(fieldset,'Executable for '+name,spec.command??'',value=>{spec.command=value;update();});
+          controlFor(fieldset,'Executable for '+name,spec.command??'',value=>{
+            if (value) spec.command=value;
+            else delete spec.command;
+            update();
+          });
           controlFor(fieldset,'Arguments for '+name+' (one per line)',(spec.args??[]).join('\n'),value=>{
-            spec.args=value.split('\n').filter(arg=>arg.length);
+            const args=value.split('\n').filter(arg=>arg.length);
+            if (args.length) spec.args=args;
+            else delete spec.args;
             update();
           },{multi:true});
           group.append(fieldset);
@@ -326,7 +332,10 @@ for (const form of document.querySelectorAll('form[data-admin-mutation]')) {
         feedback.focus();
         return;
       }
-      if (!response.ok) throw new Error(result.error || 'The request failed.');
+      if (!response.ok) {
+        const reference=response.headers.get('X-FreeMCP-Error-Reference');
+        throw new Error((result.error || 'The request failed.') + (reference?' Reference '+reference+'.':''));
+      }
       if (syncing) {
         listingEditors.get(form)(result,action);
         feedback.textContent='Editors synchronized. Save to keep these changes.';

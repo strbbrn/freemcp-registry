@@ -1,3 +1,4 @@
+import {validExecutable} from '../../lib/mcp-config.js';
 import {parseRepository} from './submission.mjs';
 import {validateManifest} from './manifest.mjs';
 
@@ -28,7 +29,7 @@ export function prepareRegistration(manifest,issueNumber,existingIds=[]){
 export function manifestFromSubmission(fields, installation) {
  const {command,endpoint,args=[]}=installation;
  if(Boolean(command)===Boolean(endpoint))throw Error('Provide exactly one installation command or HTTPS endpoint');
- if(command&&!/^[A-Za-z0-9_.+\/-]{1,200}$/.test(command))throw Error('Use a single executable for an installation command');
+ if(command&&!validExecutable(command))throw Error('Use a single executable for an installation command');
  if(!Array.isArray(args)||args.length>20||args.some(a=>typeof a!=='string'||a.length>300))throw Error('Invalid installation args');
  if(endpoint&&args.length)throw Error('Endpoint cannot have command arguments');
  const evidence=fields['Installation evidence / instructions']||'';

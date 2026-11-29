@@ -333,15 +333,31 @@ Open [the submission wizard](https://freemcp.in/submit/) to start from a reposit
 | `details.documentationUrl`, `details.documentationUrls` | Primary and up to 12 additional HTTPS URLs, up to 2,048 characters each |
 | `details.transport`, `details.transports` | Primary transport and up to three distinct choices from `stdio`, `http`, and `sse`. An unknown transport can be submitted for review |
 | `details.installations` | Up to 20 entries with required `title` and `config`, plus optional `client`, `os`, `notes`, and `transport`. Preserve imported v1 variable declarations in `environment`. Use placeholders such as `${API_KEY}` in client configurations |
-| `details.endpoints` | Up to 20 HTTPS endpoints with `transport` and `url` |
+| `details.endpoints` | Up to 20 public HTTPS endpoints with `transport` and `url` |
 | `details.tools` | Up to 80 entries with a unique `name` and a `description`, limited to 100 and 500 characters respectively |
 | `details.prerequisites`, `details.security`, `details.serviceDependencies` | Up to 30 prerequisites, 30 security considerations, and 20 dependencies, each up to 500 characters |
 
-The wizard reports and ignores a top-level `stars` value from candidate JSON. Analyze the repository to show current GitHub metadata in the preview. Review, lifecycle, publication, audit, and other unsupported fields are rejected. Imported configuration is checked but never executed. Credential detection is heuristic. Remove secrets from draft and public issue text. The draft stays in memory. The preview renders locally with section navigation and no external resources. Repository analysis reads only public GitHub files. An optional duplicate check sends only the repository, implementation key, and endpoint URLs to FreeMCP and matches published listings. Maintainers still check private and public records before approval.
+The wizard reports and ignores a top-level `stars` value from candidate JSON. Analyze the repository to show current GitHub metadata in the preview. Review, lifecycle, publication, audit, and other unsupported fields are rejected. Imported configuration is checked but never executed. Credential detection is heuristic. Remove secrets from draft and public issue text. The draft stays in memory. The preview renders locally with section navigation and no external resources. Repository analysis reads only public GitHub files. An optional duplicate check sends only the repository, implementation key, and public endpoint URLs to FreeMCP and matches published listings. Maintainers still check private and public records before approval.
 
 The website generates a public GitHub issue with readable headings and one `Structured listing (v1)` JSON block. Keep the generated section and its delimiters intact. A malformed or conflicting block stops structured ingestion. The direct GitHub template also accepts optional maintainer, overview, tags, extra documentation and transports, pricing, dependencies and an implementation key. Use the website to attach structured client configurations and endpoints. GitHub sign-in and a final GitHub submission action are required. Opening the page creates no issue.
 
 On an encoded handoff URL above 7,000 characters, use the copy controls or download the complete issue Markdown and paste the title and body on GitHub. This leaves room below common 8 KiB proxy request-target limits. The wizard also caps the complete issue at 65,000 characters, just below GitHub's body limit. The wizard checks the generated body before preview, including escaped JSON and Unicode counted in UTF-16 units. If the body exceeds the limit, export the complete listing JSON and shorten the submission. No tools or configurations are silently truncated.
+
+### Native loopback configurations
+
+Keep the client’s original configuration in `details.installations[].config`. For example, a Claude Code installation can use this configuration object.
+
+```jsonc
+{
+  "mcpServers": {
+    "waymark": { "type": "http", "url": "http://localhost:47101/mcp" }
+  }
+}
+```
+
+A client can use `url` or `endpoint` in a root entry or inside `mcpServers` or `servers`. Declare HTTP or SSE on the entry or installation. Loopback requires HTTP, exactly `localhost`, `127.0.0.1`, or `[::1]`, an explicit port from 1 through 65535, and a path without a query or fragment. A private address is used on the operator’s own machine and belongs only in the installation. FreeMCP does not resolve or connect to installation URLs, and loopback URLs do not enter shared duplicate checks. Put separately hosted HTTPS services in `details.endpoints`. The v1 manifest continues to use its public HTTPS endpoint field. Use rich candidate JSON for native loopback configurations.
+
+Existing `localEndpoint` entries are kept as stored and labeled as FreeMCP examples. To offer a ready-to-copy installation, use the maintainer-documented client configuration with its actual client-specific keys and server ID.
 
 ### Repository changes and monorepos
 

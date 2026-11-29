@@ -304,3 +304,19 @@ test('editing the repository in Advanced JSON also removes untouched imported fi
   await expect(page.getByLabel('Server name')).toHaveValue('');
   await expect(page.getByText('Documented tools (0)',{exact:true})).toBeVisible();
 });
+
+test('wizard previews native local configuration and keeps it out of duplicate requests',async ({page})=>{
+  await opening(page);
+  const data=candidate();
+  const local={servers:{waymark:{type:'http',url:'http://localhost:47101/mcp'}}};
+  data.details.installations.push({title:'Local fixture',config:local});
+  await paste(page,data);
+  await page.getByRole('button',{name:'Preview listing',exact:true}).click();
+  const frame=page.frameLocator('#listing-preview');
+  expect(await frame.locator('.install code').last().textContent()).toBe(JSON.stringify(local,null,2));
+  await page.route('**/api/submission-duplicates',route=>route.fulfill({json:{match:false}}));
+  const sent=page.waitForRequest('**/api/submission-duplicates');
+  await page.locator('#check-duplicates').click();
+  expect((await sent).postDataJSON().endpoints).toEqual(['https://mcp.example.org/api']);
+  await expect(page.locator('#duplicate-status')).toContainText('No duplicate found');
+});
