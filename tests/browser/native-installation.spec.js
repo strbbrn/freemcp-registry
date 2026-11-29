@@ -25,7 +25,8 @@ for (const width of [390,1440]) test('native installation display and clipboard 
     const card=cards.nth(i);
     const expected=JSON.stringify(installation.config,null,2);
     expect(await card.locator('code').textContent()).toBe(expected);
-    const button=card.getByRole('button',{name:i===3?'Copy example JSON':'Copy configuration'});
+    const button=card.locator('button[data-copy]');
+    await expect(button).toHaveAccessibleName(i===3?'Copy example JSON':'Copy configuration');
     await button.click();
     await expect(button).toHaveText('Copied');
     expect(await page.evaluate(()=>window.copiedConfiguration)).toBe(expected);
