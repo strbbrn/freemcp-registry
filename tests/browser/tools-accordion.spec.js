@@ -41,8 +41,13 @@ for (const count of [0,1,5,6,10,11,34,100]) test('compact disclosure, ordering a
     await tools.getByText('View all '+count+' tools (+'+(count-5)+')',{exact:true}).click();
     await expect(tools.locator('.tool-item:visible')).toHaveCount(count);
     await expect(tools.locator('.tool-item code')).toHaveText(Array.from({length:count},(_,i)=>nameFor(i+1)));
-    await tools.getByText('Show fewer tools',{exact:true}).click();
+    const collapse=tools.getByRole('button',{name:'Show fewer tools',exact:true});
+    await expect(collapse).toBeVisible();
+    const last=await tools.locator('.tool-item').last().boundingBox();
+    expect((await collapse.boundingBox()).y).toBeGreaterThanOrEqual(last.y+last.height);
+    await collapse.click();
     await expect(tools.locator('.tool-item:visible')).toHaveCount(5);
+    await expect(tools.locator('.tool-overflow>summary')).toBeFocused();
   }
 });
 
@@ -67,7 +72,11 @@ test('mobile search reads hidden names and descriptions, restores both display s
   await expect(tools.locator('.tool-item:visible')).toHaveCount(5);
   await expect(first.locator('p')).toBeVisible();
 
-  await tools.getByText('View all 34 tools (+29)',{exact:true}).click();
+  const expand=tools.locator('.tool-overflow>summary');
+  await expand.focus();
+  await page.keyboard.press('Enter');
+  await expect(tools.locator('.tool-item').nth(5).locator('summary')).toBeFocused();
+  await expect(expand).toBeHidden();
   await input.fill(nameFor(34).toUpperCase());
   await expect(tools.locator('.tool-item:visible code')).toHaveText([nameFor(34)]);
   await input.fill('no matching text');
@@ -76,7 +85,15 @@ test('mobile search reads hidden names and descriptions, restores both display s
   await input.fill('');
   await expect(count).toBeEmpty();
   await expect(tools.locator('.tool-item:visible')).toHaveCount(34);
-  await expect(tools.getByText('Show fewer tools',{exact:true})).toBeVisible();
+  const collapse=tools.getByRole('button',{name:'Show fewer tools'});
+  await expect(collapse).toBeVisible();
+  const last=tools.locator('.tool-item').last().locator('summary');
+  await last.focus();
+  await page.keyboard.press('Tab');
+  await expect(collapse).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(expand).toBeFocused();
+  await expect(tools.locator('.tool-item:visible')).toHaveCount(5);
 
   await page.getByRole('button',{name:'Toggle color theme'}).click();
   await expect(page.locator('html')).toHaveAttribute('data-theme','light');
@@ -96,6 +113,11 @@ test('without JavaScript the first five tools and all native disclosures work',a
     const last=tools.locator('.tool-item').last();
     await last.locator('summary').click();
     await expect(last.locator('p')).toBeVisible();
+    const toggle=tools.locator('.tool-overflow>summary');
+    const rowBounds=await last.boundingBox();
+    expect((await toggle.boundingBox()).y).toBeGreaterThanOrEqual(rowBounds.y+rowBounds.height);
+    await toggle.click();
+    await expect(tools.locator('.tool-item:visible')).toHaveCount(5);
   } finally {
     await context.close();
   }
