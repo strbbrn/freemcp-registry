@@ -60,10 +60,13 @@ const { canonical, robots, type: ogType } = metadata({ title, description, path:
     <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet"/>
   </head>
   <body>
-    <Header/>
+    <Header showStarCount={!publicError}/>
     <main id="main-content"><slot/></main>
     <slot name="before-footer"/>
-    <Footer/>
-    {!publicError && <SupportBeer/>}
+    <Footer showStarCount={!publicError}/>
+    {!publicError && <>
+      <SupportBeer/>
+      <script is:inline src="/github-star-count.js" defer></script>
+    </>}
   </body>
 </html>

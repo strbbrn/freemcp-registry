@@ -1,0 +1,8 @@
+---
+const { showCount = true } = Astro.props;
+---
+<a class="github-star" href="https://github.com/strbbrn/freemcp-registry">
+  <span class="github-star-icon" aria-hidden="true">☆</span>
+  <span>Star on GitHub</span>
+  {showCount && <span class="github-star-count" data-repository-stars hidden></span>}
+</a>
