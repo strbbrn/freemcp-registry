@@ -6,7 +6,7 @@ const commit='a'.repeat(40);
 
 for (const width of [390,1440]) test('review scope and commit are readable at '+width+'px',async ({page})=>{
   await page.setViewportSize({width,height:850});
-  const detail=renderListing({name:'Waymark-style review fixture',description:'Synthetic reviewed listing',category:'Other',author:'Fixture',
+  const detail=renderListing({id:'waymark-review-fixture',name:'Waymark-style review fixture',description:'Synthetic reviewed listing',category:'Other',author:'Fixture',
     github_url:repository,details:{editorialReview:{status:'source',repository,commit,date:'2026-01-01',notes:'Internal preview marker'}}});
   await page.route('**/listing-review-fixture',route=>route.fulfill({contentType:'text/html',body:detail}));
   await page.route('https://api.github.com/**',route=>route.fulfill({json:{stargazers_count:0,disabled:false,archived:false}}));
