@@ -1339,7 +1339,9 @@ test('a Waymark-sized submission saves, revises and publishes the exact validate
   const firstRevision=await savedCandidateRevision(first);
   const updated={...draft,description:'Exactly this updated description must be published.'};
   const native={mcpServers:{waymark:{type:'http',url:'http://localhost:47101/mcp'}}};
-  updated.details={...draft.details,installations:[
+  updated.details={...draft.details,editorialReview:{
+    status:'source',commit:'d'.repeat(40),date:'2026-01-01',notes:'Private submission source notes',
+  },installations:[
     ...draft.details.installations.slice(0,2),{title:'Native loopback',client:'Claude Code',config:native},
   ]};
   const update=await save(updated,await version(first));
@@ -1352,15 +1354,34 @@ test('a Waymark-sized submission saves, revises and publishes the exact validate
   assert.equal((await save(draft,await version(first))).status,409);
   const savedPreview=await run(env,'/admin/submissions/'+largeIssue+'/?preview='+revision,{headers:{Cookie:cookie}});
   assert.equal(savedPreview.status,200);
-  assert.match(await savedPreview.text(),/Exactly this updated description/);
+  const previewHtml=await savedPreview.text();
+  assert.match(previewHtml,/Exactly this updated description/);
+  assert.match(previewHtml,/Source reviewed/);
+  assert.doesNotMatch(previewHtml,/Private submission source notes/);
+
+  const editAgain={...updated,details:{...updated.details,editorialReview:{...updated.details.editorialReview,commit:'e'.repeat(40)}}};
+  const invalidReview=await post(candidateForm(editAgain,{...fields,action:'validate-candidate',version:await version(saved)}));
+  assert.equal(invalidReview.status,400);
+  assert.match((await invalidReview.json()).error,/match the verified submission source commit/);
+  assert.equal((await save(editAgain,await version(saved))).status,200);
+  const newer=await reviewRow(config.db,largeIssue);
+  const mismatchedApproval=await post(new URLSearchParams({...fields,action:'approved',confirm:'yes',
+    revision:await savedCandidateRevision(newer),version:await version(newer)}));
+  assert.equal(mismatchedApproval.status,400);
+  const reviewEvent=sqlite.prepare("SELECT * FROM admin_audit_log WHERE entity_id=? AND action='save-candidate' ORDER BY rowid DESC LIMIT 1").get(String(largeIssue));
+  assert.doesNotMatch(reviewEvent.before_json+reviewEvent.after_json,/Private submission source notes/);
+  const restore=await post(new URLSearchParams({...fields,action:'restore-candidate-review',confirm:'yes',revision:reviewEvent.id,version:await version(newer)}));
+  assert.equal(restore.status,200,await restore.text());
+  assert.equal(await savedCandidateRevision(await reviewRow(config.db,largeIssue)),revision);
 
   const decision=async (action,prior)=>post(new URLSearchParams({...fields,action,confirm:'yes',revision,version:await version(prior)}));
-  assert.equal((await decision('approved',saved)).status,200);
+  assert.equal((await decision('approved',await reviewRow(config.db,largeIssue))).status,200);
   const approved=await reviewRow(config.db,largeIssue);
   assert.equal((await decision('publish',approved)).status,200);
   const published=await registry(config.db).detail(draft.id);
   assert.equal(published.description,updated.description);
   assert.deepEqual(published.details.installations[2].config,native);
+  assert.equal(published.details.editorialReview.commit,'d'.repeat(40));
   const beforeEdit=await serverRow(config.db,draft.id);
   const edited=await editServer(config,'12345',draft.id,{action:'save',reason,confirm:'yes',version:await version(beforeEdit),
     installations:draft.details.installations});
@@ -1420,4 +1441,67 @@ test('loopback is ignored by import, public lookup and atomic duplicate writes w
   assert.equal(sqlite.prepare("SELECT count(*) n FROM admin_audit_log WHERE entity_id IN ('mixed-a','mixed-b')").get().n,1);
   await editServer(config,'12345',winner[0].id,{action:'publish',version:await version(winner[0]),confirm:'yes',reason});
   assert.deepEqual(await (await check(second.github_url,[loopback,shared])).json(),{match:true});
+});
+
+test('authorized editorial reviews survive advanced JSON, public projection, and registry restoration',async t=>{
+  const {config,env,sqlite}=fixture(t);
+  const input=candidate('waymark-review-fixture','https://github.com/example/waymark-review-fixture');
+  const commit='c'.repeat(40);
+  const privateNote='Internal observation for the synthetic source review';
+  const review={status:'source',commit,date:'2026-01-01',notes:privateNote};
+  const injected={...input,details:{...input.details,editorialReview:review},reviewStatus:'runtime'};
+  const [imported]=await prepareImport(config.db,[injected]);
+  assert.equal(JSON.parse(imported.row.details_json).editorialReview,undefined);
+  assert.ok(imported.unsupported.includes('details.editorialReview'));
+  assert.ok(imported.unsupported.includes('reviewStatus'));
+  const cookie=sessionCookie(await seedSession(sqlite,config));
+  const {csrf}=await (await run(env,'/api/admin/session/',{headers:{Cookie:cookie}})).json();
+  const headers={Cookie:cookie,Origin:preview,'Content-Type':'application/json'};
+  const post=(path,data)=>run(env,path,{method:'POST',headers,body:JSON.stringify({...data,csrf,reason})});
+  const advanced={useAdvanced:'yes',candidateJson:JSON.stringify({...input,details:{...input.details,editorialReview:review}})};
+  assert.equal((await run(env,'/api/admin/servers/',{method:'POST',body:JSON.stringify(advanced)})).status,401);
+  const created=await post('/api/admin/servers/',{...advanced,action:'create',version:await version(null)});
+  assert.equal(created.status,200,await created.text());
+  const draft=await serverRow(config.db,input.id);
+  const recorded=JSON.parse(draft.details_json).editorialReview;
+  assert.equal(recorded.notes,privateNote);
+  assert.equal(recorded.repository,input.github_url);
+  assert.equal(await registry(config.db).detail(input.id),null);
+  const editor=await run(env,'/admin/servers/'+input.id+'/',{headers:{Cookie:cookie}});
+  const editorHtml=await editor.text();
+  assert.match(editorHtml,/Review status/);
+  assert.ok(editorHtml.includes(privateNote));
+
+  const reviewEdits=await post('/api/admin/servers/'+input.id+'/',{action:'preview-edit',version:await version(draft),
+    reviewStatus:'documentation',reviewCommit:commit,reviewDate:'2026-01-01'});
+  assert.equal(reviewEdits.status,200);
+  assert.match(await reviewEdits.text(),/editorialReview[\s\S]+documentation/);
+  assert.equal(JSON.parse((await serverRow(config.db,input.id)).details_json).editorialReview.status,'source');
+
+  const changedRepository={action:'save',version:await version(draft),github_url:input.github_url+'/tree/main/a-new-implementation'};
+  const rejected=await post('/api/admin/servers/'+input.id+'/',changedRepository);
+  assert.equal(rejected.status,400);
+  assert.match((await rejected.json()).error,/Clear the listing review/);
+  const published=await editServer(config,'12345',input.id,{action:'publish',confirm:'yes',version:await version(draft),reason});
+  const reviewCommitAfterSync='e'.repeat(40);
+  const withNewHead={...JSON.parse(published.details_json),githubMetadata:{commit:reviewCommitAfterSync}};
+  sqlite.prepare('UPDATE servers SET details_json=? WHERE id=?').run(JSON.stringify(withNewHead),published.id);
+  const {onRequestGet}=await import('../functions/servers/[id].js');
+  const getPublic=async()=>onRequestGet({params:{id:input.id},request:new Request('https://freemcp.in/servers/'+input.id),env:{DB:config.db}}).then(response=>response.text());
+  const html=await getPublic();
+  assert.match(html,/Source reviewed/);
+  assert.ok(html.includes(input.github_url+'/commit/'+commit));
+  assert.ok(!html.includes(reviewCommitAfterSync));
+  assert.ok(!html.includes(privateNote));
+
+  const current=await serverRow(config.db,input.id);
+  const cleared=await editServer(config,'12345',input.id,{action:'save',confirm:'yes',version:await version(current),reason,
+    reviewStatus:'not-reviewed'});
+  assert.match(await getPublic(),/Not reviewed/);
+  const event=sqlite.prepare("SELECT * FROM admin_audit_log WHERE entity_id=? AND action='save'").get(input.id);
+  assert.doesNotMatch(event.before_json,/Internal observation/);
+  assert.deepEqual(JSON.parse(event.before_json).editorialReview,{status:'source',commit,date:'2026-01-01'});
+  const restored=await editServer(config,'12345',input.id,{action:'restore',revision:event.id,version:await version(cleared),confirm:'yes',reason});
+  assert.deepEqual(JSON.parse(restored.details_json).editorialReview,recorded);
+  assert.match(await getPublic(),/Source reviewed/);
 });

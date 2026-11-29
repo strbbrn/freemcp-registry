@@ -100,3 +100,15 @@ Installation commands take an executable name or an absolute executable path, in
 For hosted candidate-save acceptance, use the protected `fix/admin-candidate-persistence` branch alias with the preview OAuth callback `https://fix-admin-candidate-persiste.freemcp.pages.dev/admin/oauth/callback/`. Register the exact URI on the preview OAuth application if needed. Verify preview D1 isolation and use an authorized synthetic fixture. Validate, preview, save and reopen it before testing an update. Use the isolated local Pages fixture for the full approval and publication regression.
 
 Native configurations are stored verbatim as JSON objects and restored through the existing revision history. Roll back the Pages deployment to the previous commit if necessary. Pause edits or publication of native loopback candidates while rolled back, since earlier code rejects those configurations during validation. Existing JSON does not need a migration or rewrite.
+
+## Editorial listing review
+
+`details.editorialReview` is optional editorial evidence. The existing `details.review` object still controls publication, issue linkage, and reviewed exceptions. Legacy records and ordinary publication show **Not reviewed** until an administrator explicitly records evidence. No database migration or historical backfill is needed.
+
+The registry and submission editors support the review level, a full GitHub commit SHA, a review date in UTC, and private notes. **Runtime tested** requires an explicit independent FreeMCP test confirmation plus private evidence describing the test, environment, and result. The public listing shows the status, date and commit with a scope explanation. Notes and runtime evidence are omitted from public HTML and public API responses. Audit projections show the public fields, and encrypted revisions retain the previous evidence for authorized restoration.
+
+The review is bound to the listing’s GitHub repository and implementation path. Clear it before changing that identity, then record a new review if appropriate. A newer upstream commit does not move the review claim. Submission approval and publication require any recorded review to match the freshly verified submission source SHA. Restoring a private candidate’s previous review metadata leaves the candidate content in place and requires fresh approval. Public submissions and bulk imports cannot assign a review level.
+
+Use only the preview OAuth app for the test branch. If necessary add this exact callback `https://feature-listing-review-statu.freemcp.pages.dev/admin/oauth/callback/`. Keep preview access protection and GitHub write restrictions in place. Use a synthetic record modeled on Waymark Local to test source review, private notes and public projection.
+
+If rollback is needed, restore the previous Pages build. No database rollback is required. Previously saved editorial metadata remains in `details_json` and is read again when redeploying this feature.
