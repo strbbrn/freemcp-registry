@@ -1,9 +1,9 @@
-import { head } from '../../lib/http.js';
+import { head, registryCacheControl } from '../../lib/http.js';
 import { MAX_PAGE, PAGE_SIZE, readFilters, registry } from '../../lib/registry.js';
 
 const json = (body, status = 200) => Response.json(body, {
   status,
-  headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': status === 200 ? 'public, max-age=30' : 'no-store', 'x-content-type-options': 'nosniff' },
+  headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': status === 200 ? registryCacheControl : 'no-store', 'x-content-type-options': 'nosniff' },
 });
 
 export async function onRequestGet({ request, env }) {

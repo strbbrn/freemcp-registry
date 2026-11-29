@@ -125,14 +125,53 @@ for (const [device,width,height] of [['mobile',390,844],['desktop',1440,900]]) {
     await page.locator('summary',{hasText:/^Publication and lifecycle$/}).click();
     const unpublish=page.locator('form').filter({has:page.getByRole('button',{name:'Unpublish listing',exact:true})});
     await expect(unpublish).toBeVisible();
-    expect((await request.get('/servers/'+id)).status()).toBe(200);
+    const publicPath='/servers/'+id;
+    const publicPage=await context.newPage();
+    const discovery = async visible => {
+      // Revisit the exact URL from another page, using the browser's normal HTTP cache.
+      await publicPage.goto('/about/');
+      const [detail,sitemap,home,search,category,api]=await Promise.all([
+        publicPage.goto(publicPath),
+        request.get('/sitemap.xml'),
+        request.get('/'),
+        request.get('/servers/?q='+encodeURIComponent(title)),
+        request.get('/servers/?category=Other&sort=newest'),
+        request.get('/api/servers?q='+encodeURIComponent(title)),
+      ]);
+      expect(detail.status()).toBe(visible?200:404);
+      const html=await detail.text();
+      if (visible) {
+        expect(html).toContain('SoftwareApplication');
+        expect(detail.headers()['cache-control']).toMatch(/no-cache|no-store/);
+      } else {
+        expect(html).toContain('Server not found');
+        expect(html).not.toContain('SoftwareApplication');
+        expect(detail.headers()['cache-control']).toBe('no-store');
+      }
+      for (const response of [sitemap,home,search,category,api]) {
+        expect(response.status()).toBe(200);
+        expect(response.headers()['cache-control']).toMatch(/no-cache|no-store/);
+        expect((await response.text()).includes(id),response.url()).toBe(visible);
+      }
+    };
+    await discovery(true);
     await unpublish.getByLabel('Reason',{exact:true}).fill('Unpublish test candidate');
     await unpublish.getByLabel('Confirm this publication change.').check();
     await unpublish.getByRole('button',{name:'Unpublish listing'}).click();
     await expect(page.locator('input[name="action"][value="publish"]')).toHaveCount(1);
     await page.locator('summary',{hasText:/^Publication and lifecycle$/}).click();
     await expect(page.getByRole('button',{name:'Publish listing',exact:true})).toBeVisible();
-    expect((await request.get('/servers/'+id)).status()).toBe(404);
+    await discovery(false);
+    const adminListing=await request.get('/api/admin/servers/'+id+'/',{headers:{Cookie:session}});
+    expect(adminListing.status()).toBe(200);
+    expect(await adminListing.text()).toContain('fixture_tool');
+    const republish=page.locator('form').filter({has:page.getByRole('button',{name:'Publish listing',exact:true})});
+    await republish.getByLabel('Reason',{exact:true}).fill('Republish test candidate');
+    await republish.getByLabel('Confirm this publication change.').check();
+    await republish.getByRole('button',{name:'Publish listing',exact:true}).click();
+    await expect(page.locator('input[name="action"][value="unpublish"]')).toHaveCount(1);
+    await discovery(true);
+    await publicPage.close();
 
     await page.getByRole('link',{name:'Promotions',exact:true}).click();
     await page.getByRole('link',{name:'New promotion'}).click();
