@@ -29,6 +29,9 @@ for (const { width, theme } of [{ width: 320, theme: 'dark' }, { width: 1440, th
     await openListing(page, fixture, { theme });
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     const installation = page.getByRole('region', { name: 'Set up with your AI agent' });
+    const agents = installation.getByRole('list', { name: 'Example AI agents' });
+    await expect(agents).toBeVisible();
+    await expect(agents.getByRole('listitem')).toHaveText(['Codex', 'Claude Code', 'GitHub Copilot']);
     const preview = installation.locator('details');
     await expect(preview.locator('code')).toBeHidden();
     await installation.getByRole('button', { name: 'Copy setup prompt' }).click();
