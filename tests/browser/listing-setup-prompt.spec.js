@@ -24,11 +24,16 @@ for (const { width, theme } of [{ width: 320, theme: 'dark' }, { width: 1440, th
   test('setup prompt and configuration copy at ' + width + 'px in ' + theme + ' mode', async ({ page }) => {
     const fixture = largeCandidate();
     fixture.details.documentationUrl = 'https://docs.example.org/' + 'long'.repeat(100);
-    fixture.details.installations[0].notes = '</code><img src=x onerror="window.setupInjected=true">';
+    const publishedConfig = fixture.details.installations[0].config;
+    const spec = publishedConfig.mcpServers.fixture;
+    spec.env = { GRAFANA_URL: '<YOUR_GRAFANA_URL>', GRAFANA_SERVICE_ACCOUNT_TOKEN: '<YOUR_GRAFANA_TOKEN>' };
+    fixture.details.installations[0].notes = '</code><script>window.setupInjected=true</script><img src=x onerror="window.setupInjected=true">';
+    fixture.details.editorialReview = { notes: 'private review notes fixture' };
     await page.setViewportSize({ width, height: 900 });
     await openListing(page, fixture, { theme });
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
     const installation = page.getByRole('region', { name: 'Set up with your AI agent' });
+    await expect(installation.getByText('Copy this prompt into your preferred AI agent for guided installation and configuration.')).toBeVisible();
     const agents = installation.getByRole('list', { name: 'Example AI agents' });
     await expect(agents).toBeVisible();
     await expect(agents.getByRole('listitem')).toHaveText(['Codex', 'Claude Code', 'GitHub Copilot']);
@@ -36,13 +41,19 @@ for (const { width, theme } of [{ width: 320, theme: 'dark' }, { width: 1440, th
     await expect(preview.locator('code')).toBeHidden();
     await installation.getByRole('button', { name: 'Copy setup prompt' }).click();
     await expect(installation.getByRole('status')).toHaveText('Setup prompt copied.');
-    expect(await page.evaluate(() => window.copiedText)).toBe(listingSetupPrompt(fixture));
+    const copiedPrompt = await page.evaluate(() => window.copiedText);
+    expect(copiedPrompt).toBe(listingSetupPrompt(fixture));
+    expect(copiedPrompt).toContain('"GRAFANA_URL": "<YOUR_GRAFANA_URL>"');
+    expect(copiedPrompt).toContain('"GRAFANA_SERVICE_ACCOUNT_TOKEN": "<YOUR_GRAFANA_TOKEN>"');
+    expect(copiedPrompt).not.toContain('\\u003c');
+    expect(copiedPrompt).not.toContain('private review notes fixture');
+    const references = JSON.parse(copiedPrompt.slice(copiedPrompt.indexOf('\n\n{') + 2));
     const summary = preview.locator('summary');
     await summary.focus();
     await summary.press('Enter');
     await expect(preview.locator('code')).toBeVisible();
     expect(await preview.locator('code').textContent()).toBe(listingSetupPrompt(fixture));
-    await expect(preview.locator('img')).toHaveCount(0);
+    await expect(preview.locator('img, script')).toHaveCount(0);
     expect(await page.evaluate(() => window.setupInjected)).toBeUndefined();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
     expect(await preview.locator('pre').evaluate(pre => pre.scrollWidth)).toBeLessThanOrEqual(
@@ -53,7 +64,9 @@ for (const { width, theme } of [{ width: 320, theme: 'dark' }, { width: 1440, th
     await expect(config).toHaveAccessibleName('Copy configuration');
     await config.click();
     await expect(config).toHaveText('Copied');
-    expect(await page.evaluate(() => window.copiedText)).toBe(JSON.stringify(fixture.details.installations[0].config, null, 2));
+    const copiedConfiguration = await page.evaluate(() => window.copiedText);
+    expect(copiedConfiguration).toBe(JSON.stringify(publishedConfig, null, 2));
+    expect(references.installations[0].configurationExample).toEqual(JSON.parse(copiedConfiguration));
   });
 }
 
