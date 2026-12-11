@@ -9,7 +9,7 @@ Choose the example for your transport and paste it into **Upload or paste JSON**
 - [Both transports](#both-transports--complete-listing-json)
 - [Optional root manifest](#optional-repository-manifest-freemcpjson-v1)
 
-Use `details.security` in listing JSON and `permissions` in a root v1 manifest.
+Use `details.security` in listing JSON and `permissions` in a root v1 manifest. When a hosted server requires Bearer authentication, its `Authorization` header may use `Bearer YOUR_KEY` or `Bearer ${API_KEY}`. Replace only the placeholder with your key in your client; keep `Bearer` and the following space. Whole-value placeholders such as `${AUTHORIZATION}` also remain supported.
 
 ### Local stdio — complete listing JSON
 
@@ -183,13 +183,13 @@ Use `details.security` in listing JSON and `permissions` in a root v1 manifest.
         "title": "Optional hosted index",
         "client": "Client with Streamable HTTP support",
         "transport": "http",
-        "notes": "Set the authorization header in your client.",
+        "notes": "Replace YOUR_KEY with your key in your client; keep the Bearer prefix.",
         "config": {
           "mcpServers": {
             "notes": {
               "type": "http",
               "url": "https://mcp.example.org/project-notes",
-              "headers": {"Authorization": "${AUTHORIZATION}"}
+              "headers": {"Authorization": "Bearer YOUR_KEY"}
             }
           }
         }

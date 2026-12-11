@@ -60,6 +60,27 @@ test('native installation JSON survives both candidate editors without remapping
   });
 });
 
+test('admin publication preserves explicit Bearer placeholders in Authorization headers',()=>{
+  const input=largeCandidate();
+  const spec={url:hosted,type:'http',headers:{Authorization:'Bearer YOUR_KEY'}};
+  const config={mcpServers:{fixture:spec}};
+  Object.assign(input.details,{transport:'http',transports:['http'],
+    installations:[{title:'Hosted fixture',transport:'http',config}],endpoints:[{url:hosted,transport:'http'}]});
+  const row=serverCandidate(input);
+  assert.equal(JSON.parse(row.details_json).installations[0].config.mcpServers.fixture.headers.Authorization,'Bearer YOUR_KEY');
+  assert.doesNotThrow(()=>assertPublicationReady(row));
+  for (const headers of [
+    {Authorization:'Bearer synthetic-fixture-value'},
+    {Authorization:'Bearer demo123'},
+    {Authorization:'Bearer YOUR_KEY\nX-Test: fixture'},
+    {'X-Api-Key':'Bearer YOUR_KEY'},
+  ]) {
+    spec.headers=headers;
+    assert.throws(()=>structuredConfig(config,'http'),{status:400});
+    assert.throws(()=>serverCandidate(input),{status:400});
+  }
+});
+
 test('transport conflicts and credentials cannot be hidden in native installations',()=>{
   for (const [spec,transport] of [
     [{url:loopback}], [{url:loopback,type:'stdio'}],

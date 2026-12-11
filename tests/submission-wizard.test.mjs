@@ -55,6 +55,30 @@ function example(count=2) {
   };
 }
 
+test('hosted Authorization examples preserve the Bearer prefix without accepting credentials',()=>{
+  const input=example();
+  const remote=input.details.installations[1].config.servers.fixture;
+  for (const value of ['Bearer YOUR_KEY','Bearer ${USEWAN_API_KEY}','${AUTHORIZATION}']) {
+    remote.headers={authorization:value};
+    const {candidate,errors}=importCandidate(JSON.stringify(input));
+    assert.deepEqual(errors,[]);
+    const roundTrip=readStructuredSubmission(composeSubmission(candidate).body);
+    assert.equal(roundTrip.candidate.details.installations[1].config.servers.fixture.headers.authorization,value);
+    assert.ok(renderListing(candidate,{submissionPreview:true}).includes(value));
+  }
+
+  for (const value of ['Bearer demo123','Bearer synthetic-fixture-value','Bearer YOUR_KEY extra',
+    'Bearer  YOUR_KEY','Bearer ${USEWAN_API_KEY}.extra','Bearer YOUR_KEY\n']) {
+    remote.headers={Authorization:value};
+    assert.ok(validateCandidate(input).errors.length,JSON.stringify(value));
+  }
+  remote.headers={'X-Api-Key':'Bearer YOUR_KEY'};
+  assert.ok(validateCandidate(input).errors.length);
+  delete remote.headers;
+  input.details.installations[0].config.mcpServers.fixture.env={Authorization:'Bearer YOUR_KEY'};
+  assert.ok(validateCandidate(input).errors.length);
+});
+
 test('15, 30 and 80 tools, nested configurations and review fields round-trip via versioned issues',()=>{
   for (const count of [15,30,80]) {
     const {candidate,errors}=validateCandidate(example(count));
