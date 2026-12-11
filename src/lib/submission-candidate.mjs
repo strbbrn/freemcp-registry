@@ -1,5 +1,5 @@
 import { publicEndpoint } from '../../lib/mcp-endpoints.js';
-import { checkSecrets, object, text, url } from '../../lib/admin/validation.js';
+import { checkSecrets, isBearerAuthorizationPlaceholder, isConfigPlaceholder, object, text, url } from '../../lib/admin/validation.js';
 import { structuredConfig } from '../../lib/mcp-config.js';
 import { transports, transportAlias, installationSpecs, resolveTransport } from '../../lib/admin/transport.js';
 import { assertPublicationReady } from '../../lib/admin/publication.js';
@@ -11,7 +11,6 @@ const maxJson = 96 * 1024;
 const root = ['id','name','description','category','author','github_url','tags','details'];
 const detail = ['summary','documentationUrl','documentationUrls','transport','transports','installations','endpoints',
   'tools','prerequisites','security','pricing','serviceDependencies','implementationKey'];
-const placeholders = /^(?:\${[A-Z0-9_.-]+}|<[A-Z0-9_. -]+>|YOUR[-_ A-Z0-9]+|REPLACE[-_ A-Z0-9]+)$/;
 const utf8 = value => new TextEncoder().encode(value).length;
 const fail = message => { throw new Error(message); };
 const shape = (value,keys) => {
@@ -59,7 +58,10 @@ function configuration(value, transport) {
     if (!object(node)) return;
     for (const [key,child] of Object.entries(node)) {
       if (/^(env|environment|headers)$/i.test(key)) {
-        if (!object(child)||Object.values(child).some(v=>typeof v!=='string'||!placeholders.test(v))) fail('Use placeholders such as ${VARIABLE} for environment variables and headers.');
+        if (!object(child)||Object.entries(child).some(([name,value])=>!isConfigPlaceholder(value) &&
+            !(/^headers$/i.test(key) && isBearerAuthorizationPlaceholder(name,value)))) {
+          fail('Use placeholders such as ${VARIABLE} for environment variables and headers.');
+        }
       }
       if (/^(url|endpoint|baseUrl)$/i.test(key) && !(specs.has(node)&&['url','endpoint'].includes(key))) {
         submissionUrl(child,'installation URL');
